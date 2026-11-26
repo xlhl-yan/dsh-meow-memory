@@ -95,6 +95,7 @@ const FIELDS: GroupSpec[] = [
       { key: 'hitMinCoverage', label: 'settings.field.hitMinCoverage.label', type: 'num', hint: 'settings.field.hitMinCoverage.hint' },
       { key: 'hybridMinScore', label: 'settings.field.hybridMinScore.label', type: 'num', hint: 'settings.field.hybridMinScore.hint' },
       { key: 'hitCooldownRounds', label: 'settings.field.hitCooldownRounds.label', type: 'num', hint: 'settings.field.hitCooldownRounds.hint' },
+      { key: 'injectContentMax', label: 'settings.field.injectContentMax.label', type: 'num', hint: 'settings.field.injectContentMax.hint' },
       { key: 'searchContentMax', label: 'settings.field.searchContentMax.label', type: 'num', hint: 'settings.field.searchContentMax.hint' },
       { key: 'titleMax', label: 'settings.field.titleMax.label', type: 'num', hint: 'settings.field.titleMax.hint' },
     ],

@@ -39,6 +39,8 @@ export interface InjectOptions {
   /** v0.46.0：同一条记忆被注入后至少隔多少轮才允许再次命中（默认 10）。
    *  0 = 关闭冷却。窗口长度 = 轮数 × hitTopK，夹在 [1, MAX_RECENT_INJECTED]。 */
   hitCooldownRounds?: number
+  /** v0.47.0：注入时单条正文上限（字），0=不压缩。默认 DEFAULT_INJECT_CONTENT_MAX。 */
+  injectContentMax?: number
 }
 
 const DEFAULT_OPTS: InjectOptions = { hitTopK: 3, titleMax: 40, hitMinCoverage: 0.15, hitDebug: false, hybrid: true }
@@ -863,16 +865,47 @@ export interface HitResult {
 }
 
 /** 把候选拼成注入块正文（rerank 重排后复用，保证两种路径格式一致）。 */
-export function formatHitBlock(items: HitCandidate[]): string {
+/** 注入时单条记忆正文的上限（字）。**这是上下文占用的主要来源**：
+ *  实测库里正文中位 571 字、平均 649 字，`hitTopK=8` 一次注入就 5.2k 字 ≈ 3.5k tokens；
+ *  26 轮对话累计 131k tokens，占满 1M 上下文的 65%（用户 2026-11-26 实测截图）。
+ *  0 = 不压缩（旧行为）。 */
+export const DEFAULT_INJECT_CONTENT_MAX = 300
+
+/**
+ * 把记忆正文压到注入预算内：**优先保留 `**加粗结论**`，再补开头**。
+ *
+ * 为什么不是简单截前 N 字：这套记忆的结论都写成 `**通用教训：…**`（dream 轮规定的格式），
+ * 而正文前半段常常是背景叙述。直接截断会把结论切掉、留下铺垫 —— 和 embeddingText 同一个
+ * 思路（那里验证过「加粗 + 开头」比「正文前 300 字」效果好），只是目的相反：
+ * 那边要语义向量，这边要省 token。
+ *
+ * 截断处补 `…`，让模型知道原文更长、需要时可以 memory_read 取全文。
+ */
+export function compactForInjection(content: string, max: number): string {
+  if (max <= 0 || content.length <= max) return content
+  const body = content.replace(/\s+/g, ' ').trim()
+  const bold = [...body.matchAll(/\*\*(.+?)\*\*/g)]
+    .map((m) => m[1].trim())
+    .filter((s) => s.length >= 4 && /[\p{L}\p{N}]/u.test(s))
+    .join('；')
+  // 结论本身就超预算：只留结论（信息密度最高），不再补开头。
+  if (bold.length >= max) return `${bold.slice(0, max - 1)}…`
+  if (bold.length === 0) return `${body.slice(0, max - 1)}…`
+  const room = max - bold.length - 2 // 给分隔符「｜」和省略号「…」各留 1 字
+  if (room <= 0) return `${bold}…`
+  return `${bold}｜${body.replace(/\*\*/g, '').slice(0, room)}…`
+}
+
+export function formatHitBlock(items: HitCandidate[], contentMax = DEFAULT_INJECT_CONTENT_MAX): string {
   const lines = [keyedValue('labels', 'inject.hitHeader')]
   for (const h of items) {
-    // 原文视图：归属 + 完整 id + 绝对/相对时间戳（记忆时间戳=updated_at 最后更新时间；无时间戳不显示），第二行完整内容。
+    // 原文视图：归属 + 完整 id + 绝对/相对时间戳（记忆时间戳=updated_at 最后更新时间；无时间戳不显示），第二行内容按预算压缩。
     const proj = projectLabel(h.project)
     const time = h.updated_at
       ? ` ${new Date(h.updated_at).toISOString().slice(0, 16).replace('T', ' ')} [${relativeTime(h.updated_at)}]`
       : ''
     lines.push(`[${proj} : ${h.level}] [${h.id}]${time}`)
-    lines.push(h.content)
+    lines.push(compactForInjection(h.content, contentMax))
     lines.push('')
   }
   return lines.join('\n').trimEnd()
@@ -915,7 +948,7 @@ export function buildHitInjection(
     // v0.44：keywords 必须透传，伪相关反馈靠它抽技术词种子（漏掉这段会让 PRF 一个字都抽不出来）
     keywords: (h as { keywords?: string[] }).keywords ?? [],
   }))
-  const text = formatHitBlock(candidates)
+  const text = formatHitBlock(candidates, o.injectContentMax ?? DEFAULT_INJECT_CONTENT_MAX)
   const cooldownWindow = hitCooldownWindowSize(
     o.hitCooldownRounds ?? DEFAULT_HIT_COOLDOWN_ROUNDS,
     Math.max(1, o.hitTopK),

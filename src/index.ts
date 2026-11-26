@@ -277,6 +277,10 @@ const config = z.object({
    *  最早那批又被选中，体感是「同一批记忆每隔几轮就回来一次」。
    *  现在按轮算：窗口 = hitCooldownRounds × hitTopK。0 = 关闭冷却。 */
   hitCooldownRounds: z.number().min(0).max(1000).default(10),
+  /** v0.47.0 注入正文上限（字/条）：上下文占用 65% 的主因是注入全文。
+   *  库里正文中位 571 字，hitTopK=8 一次注入就 5.2k 字。压缩策略 = 优先保留
+   *  `**加粗结论**` 再补开头（结论在加粗里，正文前半段多是背景）。0 = 不压缩。 */
+  injectContentMax: z.number().min(0).max(100000).default(300),
   /** 命中诊断日志（默认 false）：命中判定无论 0 条还是 N 条都打一行，含命中 id/coverage。
    *  排查「怎么从来不命中」时打开。⚠️ 这是排查工具不是日常开关，不进设置页表单——
    *  需求方拍板 2026-11-13；改它请走 cordis.patch.yml 或配置文件。 */
@@ -410,6 +414,7 @@ export function validateConfigUserLayer(value: unknown): void {
   reqNum('hitMinCoverage')
   reqNum('hybridMinScore')
   reqNum('hitCooldownRounds')
+  reqNum('injectContentMax')
   reqNum('titleMax')
   reqBool('reflect')
   reqNum('reflectTurns')
@@ -511,6 +516,8 @@ interface ResolvedConfig {
   hybridMinScore: number
   /** 命中冷却轮数（窗口 = 本值 × hitTopK）。 */
   hitCooldownRounds: number
+  /** 注入正文上限（字/条），0 = 不压缩。 */
+  injectContentMax: number
   /** 命中诊断日志开关（默认 false；不进设置页表单）。 */
   hitDebug: boolean
   /** 默认信任工作区记忆库（关掉 #64 预置库防护）。 */
@@ -544,6 +551,7 @@ function resolveConfig(config: unknown): ResolvedConfig {
     hitMinCoverage: c.hitMinCoverage ?? 0.15,
     hybridMinScore: c.hybridMinScore ?? 0.40,
     hitCooldownRounds: c.hitCooldownRounds ?? 10,
+    injectContentMax: c.injectContentMax ?? 300,
     hitDebug: c.hitDebug ?? false,
     trustByDefault: c.trustByDefault ?? true,
     searchContentMax: c.searchContentMax ?? 400,
@@ -855,7 +863,7 @@ const SETTINGS_SOURCE_WAIT_MS = 250
 // 注册期消费的字段（projectDir/homeDir/enabled/delegate.modelSpec + setPromptLang 的
 // 启动调用）保持冻结：热改需要 dispose+重入，设置页按「需重载」语义对待（#26 同口径）。
 
-const LIVE_CONFIG_KEYS = ['hitTopK', 'hitMinCoverage', 'hybridMinScore', 'hitCooldownRounds', 'titleMax', 'reflect', 'reflectTurns', 'autoMigrate', 'promptLang', 'disabledWorkspaces'] as const
+const LIVE_CONFIG_KEYS = ['hitTopK', 'hitMinCoverage', 'hybridMinScore', 'hitCooldownRounds', 'injectContentMax', 'titleMax', 'reflect', 'reflectTurns', 'autoMigrate', 'promptLang', 'disabledWorkspaces'] as const
 const LIVE_DREAM_KEYS = ['enabled', 'idleMinutes', 'suppressWindows', 'suppressLeadMinutes', 'checkMinutes', 'timeZone', 'rulesReviewDays'] as const
 
 /** 工作区是否在停用名单（归一后精确匹配）。导出供测试直调。 */
@@ -1631,7 +1639,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     ws: string,
     sid: string,
     text: string,
-    opts: { hitTopK: number; titleMax: number; hitMinCoverage: number; hitDebug: boolean; hybridMinScore: number; hitCooldownRounds: number },
+    opts: { hitTopK: number; titleMax: number; hitMinCoverage: number; hitDebug: boolean; hybridMinScore: number; hitCooldownRounds: number; injectContentMax: number },
     dir: string,
     qv: Float32Array | null,
   ): Promise<HitResult | null> => {
@@ -1640,7 +1648,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     if (probe === null) return null
     const commit = (items: HitResult['candidates']): HitResult => {
       commitHitInjection(db, ws, sid, items, dir)
-      return { text: formatHitBlock(items), injectedIds: items.map((c) => c.id), topScore: probe.topScore, candidates: items }
+      return { text: formatHitBlock(items, opts.injectContentMax), injectedIds: items.map((c) => c.id), topScore: probe.topScore, candidates: items }
     }
     // 置信度足够 / 没有 rerank 模型 → 不精排，原样注入
     if (probe.topScore >= RERANK_TRIGGER || rerankUnavailable()) {
@@ -1793,6 +1801,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
           hitMinCoverage: resolved.hitMinCoverage,
           hybridMinScore: resolved.hybridMinScore,
           hitCooldownRounds: resolved.hitCooldownRounds,
+          injectContentMax: resolved.injectContentMax,
           hitDebug: resolved.hitDebug,
         }, resolved.projectDir, qv)
         try {
@@ -1963,6 +1972,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
           hitMinCoverage: resolved.hitMinCoverage,
           hybridMinScore: resolved.hybridMinScore,
           hitCooldownRounds: resolved.hitCooldownRounds,
+          injectContentMax: resolved.injectContentMax,
           hitDebug: resolved.hitDebug,
         }, resolved.projectDir, qv)
         try {
@@ -2609,7 +2619,7 @@ export { parseModelSpec, REFLECT_DELEGATE_MARKER, REFLECT_DONE_DELEGATE_MARKER, 
 export { collectDreamStates, headerOf, type PersistedSessionLike } from './dream-signal.js'
 export { MemoryDb, memoryDbPath, getDb, closeAllDbs, backupMemoryDb, LEVELS, newId, PROJECT_SUBCATEGORIES, projectList, projectCovers, projectLabel, relativeTime, isGlobalProject, isGlobalScope, globalProjectMarker, GLOBAL_PROJECT_CANON, GLOBAL_PROJECT_CANON_EN } from './db.js'
 export { migrateLegacy } from './migrate.js'
-export { buildHitInjection, buildInjection, buildReinjection, buildProjectSectionText, readSeen, markSearched, markAccessed, readInjected, markInjected, markProjectQueried, readProjectQueried, markWritten, readWritten, markReinjectPending, clearReinjectPending, isReinjectPending, MAX_REINJECT_PROJECTS, MAX_REINJECT_WRITTEN, MAX_RECENT_INJECTED, DEFAULT_HIT_COOLDOWN_ROUNDS, hitCooldownWindowSize, readRecentInjected, sessionsFile, getCurrentProject, setCurrentProject, releaseSeen, setHitDebugLogger } from './inject.js'
+export { buildHitInjection, buildInjection, buildReinjection, buildProjectSectionText, readSeen, markSearched, markAccessed, readInjected, markInjected, markProjectQueried, readProjectQueried, markWritten, readWritten, markReinjectPending, clearReinjectPending, isReinjectPending, MAX_REINJECT_PROJECTS, MAX_REINJECT_WRITTEN, MAX_RECENT_INJECTED, DEFAULT_HIT_COOLDOWN_ROUNDS, hitCooldownWindowSize, readRecentInjected, compactForInjection, DEFAULT_INJECT_CONTENT_MAX, sessionsFile, getCurrentProject, setCurrentProject, releaseSeen, setHitDebugLogger } from './inject.js'
 export { buildReflectMessage, consecutiveToolSteps, scanTurn } from './reflect.js'
 export { tokenize, stemEn, search, findSimilar, topicDrift, recencyWeight } from './bm25.js'
 export { fillTemplate, keyedValue, resolveSlotText, setPromptLang, getPromptLang, DEFAULT_LANG, SLOTS } from './prompt-loader.js'

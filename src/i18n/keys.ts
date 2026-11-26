@@ -89,6 +89,8 @@ export const UI_KEYS = [
   'settings.field.hybridMinScore.hint',
   'settings.field.hitCooldownRounds.label',
   'settings.field.hitCooldownRounds.hint',
+  'settings.field.injectContentMax.label',
+  'settings.field.injectContentMax.hint',
   'settings.field.searchContentMax.label',
   'settings.field.searchContentMax.hint',
   'settings.field.titleMax.label',

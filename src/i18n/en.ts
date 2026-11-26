@@ -106,6 +106,8 @@ export const en: Record<UiKey, string> = {
   'settings.field.hybridMinScore.hint': 'Total score gate (0.45 × lexical + 0.55 × vector); below it nothing is injected. Default 0.40 — setting it to 0.12 makes small talk match 13/15 irrelevant memories',
   'settings.field.hitCooldownRounds.label': 'Hit cooldown (rounds)',
   'settings.field.hitCooldownRounds.hint': 'After a memory is injected, it stays out of the hit pool for at least this many rounds (window = this value × per-round hits). Default 10; 0 disables the cooldown. The old window was a fixed 40 entries — with 8 hits per round it recycled after just 5 rounds',
+  'settings.field.injectContentMax.label': 'Injected content limit (chars)',
+  'settings.field.injectContentMax.hint': 'Max characters of each memory written into the hit injection; 0 = no compaction (full text). Keeps the **bold conclusion** first, then fills with the opening — this is where most context goes: median memory body is 571 chars, so 8 per round costs ~5k chars. Default 300 saves about 58%',
   'settings.field.searchContentMax.label': 'Search result body length',
   'settings.field.searchContentMax.hint': 'Default characters of body shown per hit in memory_search / memory_find_similar; 0 = full text',
   'settings.field.titleMax.label': 'Guide title truncation length',

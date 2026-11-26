@@ -2673,6 +2673,26 @@ check('parseModelSpec blank → undefined', parseModelSpec('') === undefined && 
   check('v0.46.0 第三轮后 a1 滑出窗口（可再次命中）', !recentCool().includes('a1') && recentCool().includes('c1'), JSON.stringify(recentCool()))
 }
 
+// v0.47.0：注入正文压缩（上下文 65% 的大头）。策略 = 优先保留加粗结论，再补开头。
+{
+  const { compactForInjection, DEFAULT_INJECT_CONTENT_MAX } = await import('./lib/index.js')
+  check('v0.47.0 短内容不压缩', compactForInjection('短记忆', 300) === '短记忆')
+  check('v0.47.0 max=0 不压缩', compactForInjection('a'.repeat(500), 0).length === 500)
+  const long = '背景铺垫'.repeat(80) + '**核心结论：应该这样**' + '后续细节'.repeat(80)
+  const out = compactForInjection(long, 100)
+  check('v0.47.0 压缩后不超预算', out.length <= 100, String(out.length))
+  check('v0.47.0 加粗结论被保留', out.includes('核心结论：应该这样'), out.slice(0, 60))
+  check('v0.47.0 截断处有省略号', out.endsWith('…'), out.slice(-10))
+  // 无加粗时退回「截开头」
+  const noBold = compactForInjection('纯文本'.repeat(300), 50)
+  check('v0.47.0 无加粗时截开头', noBold.length <= 50 && noBold.startsWith('纯文本'), String(noBold.length))
+  // 结论本身超预算 → 只留结论
+  const hugeBold = '**' + '很长的结论'.repeat(100) + '**'
+  const cut = compactForInjection(hugeBold, 50)
+  check('v0.47.0 结论超预算时只留结论', cut.length <= 50 && cut.startsWith('很长的结论'), String(cut.length))
+  check('v0.47.0 默认上限 300 字', DEFAULT_INJECT_CONTENT_MAX === 300)
+}
+
 // isMemoryTaskTurn 单元：跨 turn 边界（marker 只认当前 turn，上一轮的 marker 不残留）
 {
   const { isMemoryTaskTurn } = await import('./lib/index.js')
