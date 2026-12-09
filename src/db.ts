@@ -719,9 +719,17 @@ export class MemoryDb {
     this.p(`INSERT INTO dream_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, value)
   }
 
+  /** 读 dream_meta。
+   *
+   *  ⚠️ v0.49.0 修复：`dream_meta.value` 的列类型是 **INTEGER**，传入纯数字字符串
+   *  （如时间戳 `'1796743136039'`）时 SQLite 会存成整数，读出是 number ——
+   *  旧实现只认 `typeof === 'string'`，于是**写入成功但读回 undefined**（静默丢数据）。
+   *  现在两边都认：number 统一转成十进制字符串返回，保持调用方签名不变。 */
   getDreamMeta(key: string): string | undefined {
     const r = this.p(`SELECT value FROM dream_meta WHERE key = ?`).get(key) as { value: unknown } | undefined
-    return typeof r?.value === 'string' ? r.value : undefined
+    if (typeof r?.value === 'string') return r.value
+    if (typeof r?.value === 'number' && Number.isFinite(r.value)) return String(r.value)
+    return undefined
   }
 
   delDreamMeta(key: string): void {

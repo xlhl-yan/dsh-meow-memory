@@ -2710,6 +2710,37 @@ check('parseModelSpec blank → undefined', parseModelSpec('') === undefined && 
   check('v0.48.0 压缩后仍标记已见', cut.injectedIds.length === 1)
 }
 
+// v0.49.0：dream 增量复查 + getDreamMeta 数字型兼容
+{
+  const { getDb, collectDreamRounds, readDreamStampT, MemoryDb } = await import('./lib/index.js')
+  const wsInc = mkdtempSync(join(tmpdir(), 'mm-inc-'))
+  const dbInc = getDb(wsInc, '.dsh-meow')
+  const sidInc = 's-inc'
+  // getDreamMeta：列类型是 INTEGER，纯数字字符串会被存成 number —— 必须能读回
+  dbInc.setDreamMeta('numkey', '1796743136039')
+  check('v0.49.0 getDreamMeta 读得回数字型 value', dbInc.getDreamMeta('numkey') === '1796743136039', String(dbInc.getDreamMeta('numkey')))
+  dbInc.setDreamMeta('strkey', '{"a":1}')
+  check('v0.49.0 getDreamMeta 文本型不受影响', dbInc.getDreamMeta('strkey') === '{"a":1}')
+  // 造 3 条：两条旧（会被 stamp 掉）、一条新
+  const oldT = 1_000_000
+  const r1 = dbInc.insert({ level: 'fact', content: '旧记忆一', source_session: sidInc, updated_at: oldT })
+  const r2 = dbInc.insert({ level: 'fact', content: '旧记忆二', source_session: sidInc, updated_at: oldT })
+  const r3 = dbInc.insert({ level: 'fact', content: '新记忆', source_session: sidInc, updated_at: 2_000_000 })
+  // 无 stampT → 全量
+  const allRows = (r) => r.reduce((a, x) => a + x.groups.reduce((b, g) => b + g.rows.length, 0), 0)
+  check('v0.49.0 无 stampT 时全量', allRows(collectDreamRounds(dbInc, sidInc, wsInc, '.dsh-meow', 0)) === 3,
+    String(allRows(collectDreamRounds(dbInc, sidInc, wsInc, '.dsh-meow', 0))))
+  // 设 stampT = 1_500_000 → 只剩更晚的 r3
+  dbInc.setDreamMeta('stampT:' + sidInc, '1500000')
+  check('v0.49.0 readDreamStampT 读得回', readDreamStampT(dbInc, sidInc) === 1_500_000, String(readDreamStampT(dbInc, sidInc)))
+  const inc1 = allRows(collectDreamRounds(dbInc, sidInc, wsInc, '.dsh-meow', 0))
+  check('v0.49.0 增量只留更新过的', inc1 === 1, String(inc1))
+  // 界线之后再写一条 → 应进入清单（模拟记忆更新/新建）
+  dbInc.insert({ level: 'fact', content: '界线上新写', source_session: sidInc, updated_at: 1_700_000 })
+  const inc2 = allRows(collectDreamRounds(dbInc, sidInc, wsInc, '.dsh-meow', 0))
+  check('v0.49.0 界线之后新写的重新进入清单', inc2 === 2, String(inc2))
+}
+
 // isMemoryTaskTurn 单元：跨 turn 边界（marker 只认当前 turn，上一轮的 marker 不残留）
 {
   const { isMemoryTaskTurn } = await import('./lib/index.js')

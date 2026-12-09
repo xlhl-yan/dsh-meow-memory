@@ -130,17 +130,29 @@ export function collectDreamRounds(
   // v0.23.0——经 memory_project 全景看到条目后 update 它，不落任何旧痕迹（全景刻意不标记），
   // written 补上这个漏记口子：凡本窗口写工具落库过的条目必进复查清单）。
   const seen = new Set([...readSeen(workspace, sessionId, dir), ...readWritten(workspace, sessionId, dir)])
+  // v0.49.0 增量复查：只挑「上次 dream 复查之后有变化」的条目（updated_at > 上次 stamp 的 T）。
+  // 0 = 从未 dream 过 → 全量（旧行为）。
+  // 为什么：用户实测一次 dream 的清单是 256 条 / 236,370 字 ≈ 157,580 tokens——**每次都全量**，
+  // 包括昨天刚复查过、一字未改的。而用户的判断是「不被命中的记忆，复查它也没意义」，
+  // 所以把复查范围收窄到真有变化的条目即可。实测该会话增量 28 条 / ≈33,730 tokens（省 79%）。
+  const stampT = readDreamStampT(db, sessionId)
+  const changed = (r: MemoryRow): boolean => stampT === 0 || r.updated_at > stampT
   const atomic: MemoryRow[] = []
   const topic: MemoryRow[] = []
   for (const level of ['project', 'fact', 'lesson', 'rules', 'soul', 'user'] as const) {
     for (const r of db.list(level)) {
       if (!(r.source_session === sessionId || seen.has(r.id))) continue
+      // rules 的「稳定准则不重审」优先于增量判断：这里是**排除**近期没变的 rules，
+      // 与增量同向，取交集即可（两个条件都是「没变化就跳过」）。
       if (level === 'rules' && rulesReviewDays > 0 && Date.now() - r.updated_at > rulesReviewDays * 86_400_000) continue
+      if (!changed(r)) continue
       atomic.push(r)
     }
   }
   for (const r of db.list('topic')) {
-    if (r.source_session === sessionId || seen.has(r.id)) topic.push(r)
+    if (!(r.source_session === sessionId || seen.has(r.id))) continue
+    if (!changed(r)) continue
+    topic.push(r)
   }
   const rounds: DreamRound[] = []
   if (atomic.length > 0) rounds.push({ kind: 'atomic', groups: groupByProject(atomic) })
@@ -472,11 +484,31 @@ export function advanceDream(
   } catch { /* 回调失败不影响 dream 收尾 */ }
 }
 
+/** v0.49.0：记录上次 dream 复查到的时间界线（= stampDream 用的 T）。
+ *
+ *  **为什么不能直接用 last_dream_time**：`stampDream(sessionId, T)` 用的是**窗口时间戳 T**，
+ *  而 `finishDream(sessionId, Date.now())` 记的 last_dream_time 是**完成时刻** ——
+ *  实测两者差 6 小时 20 分（T=2026-12-08T15:18，完成=21:39）。用 last_dream_time 当界线
+ *  会漏掉这 6 小时内更新的条目（隐蔽的数据丢失）。
+ *
+ *  存进 dream_meta（不新增列、不动 schema）：键 `stampT:<sessionId>`。 */
+const stampTKey = (sessionId: string): string => `stampT:${sessionId}`
+
+/** 读上次 dream 复查的时间界线；0 = 从未 dream 过（调用方应全量）。 */
+export function readDreamStampT(db: ReturnType<typeof getDb>, sessionId: string): number {
+  const v = db.getDreamMeta(stampTKey(sessionId))
+  const n = v === undefined ? 0 : Number(v)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
 /** 收尾：封存全部条目（updated_at=T）+ 清租约 + 记 last_dream_time。失败不阻塞（日志兜底）。 */
 function finalizeDream(db: ReturnType<typeof getDb>, sessionId: string, workspace: string, dir: string, T: number, reason: 'done' | 'aborted', groupsCount: number, onDreamState?: DreamStateCallback): void {
   stopDreamHeartbeat(sessionId) // 租约即清，心跳立刻退役（不等下一个 60s tick 自愈）
   try {
     const stamped = db.stampDream(sessionId, T)
+    // v0.49.0：记下复查界线（供下次增量选条目）。无论 done/aborted 都记——stampDream
+    // 已经把 updated_at 推到 T 了，不记反而会让下次重复处理这批（安全但白烧 token）。
+    db.setDreamMeta(stampTKey(sessionId), String(T))
     db.finishDream(sessionId, Date.now())
     db.logDream(
       `window dream ${reason}: ${shortSessionId(sessionId)} groups=${groupsCount} stamped=${stamped} T=${new Date(T).toISOString()}`,
