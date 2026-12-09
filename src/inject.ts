@@ -41,6 +41,8 @@ export interface InjectOptions {
   hitCooldownRounds?: number
   /** v0.47.0：注入时单条正文上限（字），0=不压缩。默认 DEFAULT_INJECT_CONTENT_MAX。 */
   injectContentMax?: number
+  /** v0.48.0：首轮快照（【关于user】/【设计原则】段）单条上限（字），0=不压缩。 */
+  snapshotContentMax?: number
 }
 
 const DEFAULT_OPTS: InjectOptions = { hitTopK: 3, titleMax: 40, hitMinCoverage: 0.15, hitDebug: false, hybrid: true }
@@ -405,25 +407,32 @@ function buildInjectionBody(
   const lines: string[] = [lbl('inject.title'), '']
   const injected: string[] = []
 
-  const pushEntries = (label: string, rows: MemoryRow[]) => {
+  const pushEntries = (label: string, rows: MemoryRow[], budget: number) => {
     if (rows.length === 0) return
     lines.push(lbl('inject.sectionFormat', { label }))
     for (const r of rows) {
-      lines.push(`- ${r.content}`)
+      // v0.48.0：按段给预算（soul 不压，user/rules 压）。首轮快照此前是**全文注入**，
+      // 实测 36,747 字 ≈ 24,500 tokens —— 每个新会话都要付一次，是上下文最大的两块之一
+      // （user 42 条 26,242 字 + rules 21 条 10,055 字）。压缩策略同命中注入：
+      // 优先保留 `**加粗结论**` 再补开头。
+      lines.push(`- ${compactForInjection(r.content, budget)}`)
       injected.push(r.id) // 正文已注入 → 记入已见（命中链路不再重复注入）
     }
     lines.push('')
   }
 
-  pushEntries(lbl('inject.aboutYou'), soul)
-  pushEntries(lbl('inject.aboutUser'), user)
+  // soul 是 Agent 的自我设定（实测 2 条 150 字），压它没有意义且有语义风险 → 不压。
+  pushEntries(lbl('inject.aboutYou'), soul, 0)
+  pushEntries(lbl('inject.aboutUser'), user, o.snapshotContentMax ?? DEFAULT_SNAPSHOT_CONTENT_MAX)
 
   // 设计原则（rules）：注入「全局适用（未标记 null / 空串 / 全局标记「全局」「global」）
   // 且 importance≥2」的——少而精的命令式准则。
   // 2026-09-19 口径修复（用户拍板）：此前只认 project === null，而文档（tools.md /
   // system-guide.md / dream-atomic.md）教模型写"全局"——按文档写的准则反而永不注入。
   const globalRules = db.list('rules', { status: 'active' }).filter((r) => isGlobalScope(r.project) && r.importance >= 2)
-  pushEntries(lbl('inject.rules'), globalRules)
+  // rules 是命令式准则，压太狠会改变语义 → 预算放宽到至少 300 字（实测 21 条 10,055 字，
+  // 平均 479 字，压到 300 基本只留准则主体，可接受）。
+  pushEntries(lbl('inject.rules'), globalRules, Math.max(300, o.snapshotContentMax ?? DEFAULT_SNAPSHOT_CONTENT_MAX))
 
   // 记忆导引：说明 + 项目列表（正文/标题一律自取，不列）。
   // titleMax 落地（2026-09-10）：schema/设置页一直承诺「导引里项目名的截断长度」，
@@ -870,6 +879,12 @@ export interface HitResult {
  *  26 轮对话累计 131k tokens，占满 1M 上下文的 65%（用户 2026-11-26 实测截图）。
  *  0 = 不压缩（旧行为）。 */
 export const DEFAULT_INJECT_CONTENT_MAX = 300
+
+/** v0.48.0：**首轮长期记忆快照**里每条的上限（字）。与命中注入的 injectContentMax 分开：
+ *  快照的目的是「让模型知道有哪些记忆」，不是「照抄执行」，可以压得更狠；而命中注入是
+ *  「这一轮用得上」，需要留更多细节。
+ *  实测（328 条库）：不压 36,747 字 ≈ 24,498 tokens；压到 200 ≈ 11,000 字 ≈ 7,300 tokens。 */
+export const DEFAULT_SNAPSHOT_CONTENT_MAX = 200
 
 /**
  * 把记忆正文压到注入预算内：**优先保留 `**加粗结论**`，再补开头**。

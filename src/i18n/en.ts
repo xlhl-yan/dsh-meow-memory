@@ -108,6 +108,8 @@ export const en: Record<UiKey, string> = {
   'settings.field.hitCooldownRounds.hint': 'After a memory is injected, it stays out of the hit pool for at least this many rounds (window = this value × per-round hits). Default 10; 0 disables the cooldown. The old window was a fixed 40 entries — with 8 hits per round it recycled after just 5 rounds',
   'settings.field.injectContentMax.label': 'Injected content limit (chars)',
   'settings.field.injectContentMax.hint': 'Max characters of each memory written into the hit injection; 0 = no compaction (full text). Keeps the **bold conclusion** first, then fills with the opening — this is where most context goes: median memory body is 571 chars, so 8 per round costs ~5k chars. Default 300 saves about 58%',
+  'settings.field.snapshotContentMax.label': 'Turn-1 snapshot limit (chars)',
+  'settings.field.snapshotContentMax.hint': 'Max characters per entry for the 【about you】/【design rules】 sections injected on the first turn of a new session; 0 = full text. It used to be full text — measured 32,201 chars ≈ 21.5k tokens paid on every new session. At 200 it is about 13,584 chars. soul is exempt',
   'settings.field.searchContentMax.label': 'Search result body length',
   'settings.field.searchContentMax.hint': 'Default characters of body shown per hit in memory_search / memory_find_similar; 0 = full text',
   'settings.field.titleMax.label': 'Guide title truncation length',

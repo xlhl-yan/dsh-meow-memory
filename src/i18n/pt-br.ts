@@ -99,6 +99,8 @@ export const ptBr: Record<UiKey, string> = {
   'settings.field.hitCooldownRounds.hint': 'Depois de injetada, uma memória fica fora do pool por pelo menos esta quantidade de rodadas (janela = este valor × acertos por rodada). Padrão 10; 0 desliga o cooldown. A janela antiga tinha 40 entradas fixas — com 8 acertos por rodada, reciclava em apenas 5 rodadas',
   'settings.field.injectContentMax.label': 'Limite de conteúdo injetado (caracteres)',
   'settings.field.injectContentMax.hint': 'Máximo de caracteres de cada memória na injeção de acertos; 0 = sem compactação (texto completo). Mantém primeiro a **conclusão em negrito** e completa com o início — é aqui que o contexto se esgota: a mediana do corpo é 571 caracteres, então 8 por rodada custam ~5k. Padrão 300 economiza cerca de 58%',
+  'settings.field.snapshotContentMax.label': 'Limite do snapshot inicial (caracteres)',
+  'settings.field.snapshotContentMax.hint': 'Máximo de caracteres por entrada nas seções 【sobre você】/【princípios】 injetadas no primeiro turno de uma sessão nova; 0 = texto completo. Antes era texto completo — medido 32.201 caracteres ≈ 21,5k tokens pagos em cada sessão nova. Em 200 fica cerca de 13.584. soul não é afetado',
   'settings.field.searchContentMax.label': 'Comprimento do corpo nos resultados',
   'settings.field.searchContentMax.hint': 'Caracteres padrão do corpo mostrados por acerto em memory_search / memory_find_similar; 0 = texto completo',
   'settings.field.titleMax.label': 'Comprimento de corte do título',

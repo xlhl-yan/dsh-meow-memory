@@ -97,6 +97,8 @@ export const zh: Record<UiKey, string> = {
   'settings.field.hitCooldownRounds.hint': '同一条记忆被注入后，至少隔这么多轮才允许再次命中（窗口 = 本值 × 每轮条数）。默认 10；0 = 关闭冷却。之前窗口固定 40 条，每轮注入 8 条时只隔 5 轮就会重复',  'settings.field.searchContentMax.label': '搜索结果正文长度',
   'settings.field.injectContentMax.label': '注入正文上限（字/条）',
   'settings.field.injectContentMax.hint': '命中注入时每条记忆最多放多少字，0 = 不压缩（放全文）。优先保留「加粗结论」再补开头——这是上下文占用的大头：库里正文中位 571 字，每条注入 8 条就 5k 字。默认 300 可省约 58%',
+  'settings.field.snapshotContentMax.label': '首轮快照上限（字/条）',
+  'settings.field.snapshotContentMax.hint': '新会话首轮注入【关于user】/【设计原则】时每条最多放多少字，0 = 全文。此前是全文注入，实测 32,201 字 ≈ 21,500 tokens（每个新会话付一次）。压到 200 后约 13,584 字。soul 段不受此限',
   'settings.field.searchContentMax.hint': 'memory_search / memory_find_similar 每条命中默认显示多少字正文，0=全文',
   'settings.field.titleMax.label': '导引标题截断长度',
   'settings.field.titleMax.hint': '记忆导引里项目列表的截断长度（字符）',

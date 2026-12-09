@@ -2693,6 +2693,23 @@ check('parseModelSpec blank → undefined', parseModelSpec('') === undefined && 
   check('v0.47.0 默认上限 300 字', DEFAULT_INJECT_CONTENT_MAX === 300)
 }
 
+// v0.48.0：首轮快照压缩（此前全文注入，32,201 字 ≈ 21,467 tokens/新会话）。
+{
+  const { buildInjection, getDb, getDb: _, DEFAULT_SNAPSHOT_CONTENT_MAX } = await import('./lib/index.js')
+  check('v0.48.0 默认快照上限 200 字', DEFAULT_SNAPSHOT_CONTENT_MAX === 200)
+  const wsSnap = mkdtempSync(join(tmpdir(), 'mm-snap-'))
+  const dbSnap = getDb(wsSnap, '.dsh-meow')
+  // 造一条很长的「关于用户」记忆
+  const longUser = '**他是做视频的**' + '细节铺垫'.repeat(200)
+  dbSnap.insert({ level: 'user', content: longUser, keywords: ['用户'], project: null, importance: 3 })
+  const full = buildInjection(dbSnap, wsSnap, 'snap-a', '', { snapshotContentMax: 0 }, '.dsh-meow')
+  const cut = buildInjection(dbSnap, wsSnap, 'snap-b', '', { snapshotContentMax: 200 }, '.dsh-meow')
+  check('v0.48.0 不压缩时含全文', full !== null && full.text.length >= longUser.length, `${full?.text.length} vs 原文 ${longUser.length}`)
+  check('v0.48.0 压缩后显著变短', cut !== null && cut.text.length < full.text.length / 2, `${cut?.text.length} vs ${full?.text.length}`)
+  check('v0.48.0 压缩保留加粗结论', cut.text.includes('他是做视频的'))
+  check('v0.48.0 压缩后仍标记已见', cut.injectedIds.length === 1)
+}
+
 // isMemoryTaskTurn 单元：跨 turn 边界（marker 只认当前 turn，上一轮的 marker 不残留）
 {
   const { isMemoryTaskTurn } = await import('./lib/index.js')
