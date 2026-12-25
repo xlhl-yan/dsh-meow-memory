@@ -33,6 +33,7 @@ import { chatFlows, flowElements } from './client-conversation-dom.ts'
 import { startDreamIconManager } from './client-dream-icon.ts'
 import { startDreamSkipManager } from './client-dream-skip.ts'
 import { startMenuDreamFace } from './client-menu-dream.ts'
+import { MemoryView, MEMORY_VIEW_ID } from './client-memory-view.ts'
 import { applySettingsPage } from './settings-page.ts'
 import { installI18n, onUiLocaleChange, t } from './i18n/index.js'
 
@@ -930,6 +931,18 @@ export function apply(ctx: any): () => void {
         order: 200,
       },
       makeDelegateVanishDock(refreshSubagents),
+    )))
+    // v0.50.0：「记忆」会话视图标签页（顶部 tab 栏，与「多模型」插件同款 conversation.view
+    // slot）。按当前会话控制记忆参与三档：注入 / 自动整理 / 写入——总开关一键全开或全关，
+    // 关闭后本会话不再注入、命中、写入，避免聊天会话的全局记忆污染开发会话上下文。
+    disposers.push(slots.inject('conversation.view', () => slots.register(
+      {
+        name: 'conversation.view',
+        id: MEMORY_VIEW_ID,
+        order: 50,
+        label: () => t('view.tab'),
+      },
+      MemoryView,
     )))
   }
   return () => {

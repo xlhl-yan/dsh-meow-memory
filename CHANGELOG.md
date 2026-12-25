@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.50.0 (2026-12-25) — 「记忆」会话视图标签页：按会话开关记忆（fork 分支）
+
+**需求**：按会话选择是否启用记忆。平常聊天的会话会往全局记忆写东西，对开发会话没用；
+开发会话的首轮注入和记忆命中纯粹浪费上下文。参考「多模型」插件，把入口放到会话顶部的
+tab 栏里。
+
+**实现**：
+- 新增 `src/client-memory-view.ts`：`conversation.view` slot 注册「记忆」标签页
+  （id=`meow-memory`，order=50，label 跟随语言：记忆 / Memory / Memória）。
+- 总开关「在此会话启用记忆」：开 = 三档全不跳过；关 = 三档全跳过（不读、不写、不整理）。
+- 三档细项：自动注入（首轮快照 / 每轮命中 / 压缩后重注入）、自动整理（反思 + 梦境）、
+  写入记忆（memory_remember / memory_update）——单独开关，便于「只关注入」等精细用法。
+- 复用既有会话三档门控：数据走 `/meow-memory/skip-dreams`（各工作区库 `dream_skip` 表），
+  无新后端、无新表、无记录 = 三档全开（老会话行为不变）。
+- 关闭后的效果：pre-step 注入全部跳过（含首轮快照/命中/压缩重注入）；`memory_search` /
+  `memory_read` 被拒绝；`memory_remember` / `memory_update` 被拒绝；自动反思与自动 dream
+  跳过（手动 `/dream` 仍可用，沿用既有「手动=明确意愿」设计）。
+- 与左侧会话菜单「记忆参与」面板共用同一份门控数据和共享轮询事件源，两边状态同步。
+
+**测试**：新增 `tests/client-memory-view.mjs`（36 个用例：状态汇总 / 快照解析 / 渲染树 /
+开关回调语义 / 三语文案 / 加载与空会话态 / client.ts 注册断言），并入 `npm test`。
+
 ## v0.43.1 (2026-11-16) — hybridMinScore 变成可配置项（fork 分支）
 
 **问题**：profile 里写的是 `hitMinCoverage: 0.12`，但开了混合召回后这个值**完全不生效** ——
