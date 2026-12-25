@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.50.1 (2026-12-25) — 修复「记忆」tab 打开后空白（fork 分支）
+
+**现象**：v0.50.0 顶部出现了「记忆」标签页，但点进去整页空白。
+
+**根因**：`MemoryView` 组件调用 `renderMemoryView` 时未传 `h`，而 `renderMemoryView` 的默认 `h`
+是给测试用的桩函数 `(type, props, ...children) => ({ type, props, children })`——返回的是
+**普通对象**而不是 React 元素（缺少 `$$typeof`），React 渲染直接失败 → 空白。测试只用 `textOf`
+读这棵对象树，所以没发现这个问题。
+
+**修复**：`renderMemoryView` 的默认 `h` 改为真正的 `React.createElement`（测试仍可传桩）；新增
+回归断言 `MemoryView` 返回的顶层元素来自 `createElement`。
+
+**测试**：client-memory-view 37 passed（+1）；`npm test` exit 0。
+
 ## v0.50.0 (2026-12-25) — 「记忆」会话视图标签页：按会话开关记忆（fork 分支）
 
 **需求**：按会话选择是否启用记忆。平常聊天的会话会往全局记忆写东西，对开发会话没用；

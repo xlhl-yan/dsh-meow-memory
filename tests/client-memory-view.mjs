@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 
 // React 桩：组件只用到 hooks；渲染一次即可（state 初值），不需要调度器。
 const reactStub = `
-export function createElement(type, props, ...children) { return { type, props: props ?? {}, children: children.flat() } }
+export function createElement(type, props, ...children) { return { __fromCreateElement: true, type, props: props ?? {}, children: children.flat() } }
 export function useCallback(fn) { return fn }
 export function useState(init) { return [typeof init === 'function' ? init() : init, () => {}] }
 export function useEffect() {}
@@ -159,6 +159,8 @@ check('zh tab 标签', t('view.tab') === '记忆')
 {
   const tree = MemoryView({ sessionId: 'session-abc' })
   check('组件初始渲染 = 加载态（scope=null）', textOf(tree).includes('读取中'))
+  // v0.50.1：组件必须返回真正的 React 元素（来自 createElement），不是普通对象。
+  check('组件返回 React.createElement 产物（不是普通对象树）', tree.__fromCreateElement === true)
   const tree2 = MemoryView({})
   check('组件无 sessionId → 无会话提示', textOf(tree2).includes('当前没有打开的会话'))
 }

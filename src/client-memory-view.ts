@@ -18,7 +18,7 @@
  * 这里只用 React hooks；样式只用 --dsw-alias-* 主题 token，跟随深浅色。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createElement, useCallback, useEffect, useRef, useState } from 'react'
 import { t } from './i18n/index.js'
 import { subscribeDreamEvents } from './client-dream-events.ts'
 
@@ -139,7 +139,11 @@ export function renderMemoryView(props: {
   onMaster: (nextOn: boolean) => void
   h?: (type: unknown, props: unknown, ...children: unknown[]) => unknown
 }): unknown {
-  const h = props.h ?? ((type: unknown, p: unknown, ...children: unknown[]) => ({ type, props: p, children }))
+  // v0.50.1 修复：默认 h 必须用真正的 React.createElement。此前默认是测试桩
+  // `(type, p, children) => ({ type, props: p, children })`，返回的是普通对象不是 React
+  // 元素（缺 $$typeof），导致真机 tab 打开后整页空白——测试因为只用 textOf 读对象树
+  // 没发现。现在不传 h 也走 createElement，测试传桩也不影响。
+  const h = (props.h ?? createElement) as (type: unknown, props: unknown, ...children: unknown[]) => unknown
   const { sessionId, scope, error, busy } = props
   if (sessionId === '') {
     return h('div', { className: 'mmv-root' },
