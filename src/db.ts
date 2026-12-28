@@ -783,39 +783,40 @@ export class MemoryDb {
       .run(Date.now(), sessionId).changes === 1
   }
 
-  // ── dream_skip 门控表（v0.16.0 跳过 dream → v0.30.0 升级为「记忆参与」三档门控，#38）──
+  // ── dream_skip 门控表（v0.16.0 跳过 dream → v0.30.0 三档门控 → v0.51.0 默认关闭）──
   // 一行 = 一个窗口的门控状态：skip_dream（跳过整理：自动 dream + 自动反思）、
   // skip_inject（停止读入：首轮快照/命中/重注入/search/read 等读入口）、skip_write
-  // （停止写入：普通轮的 remember/update；整理轮写入跟随整理档）。三档全 false 删行。
+  // （停止写入：普通轮的 remember/update；整理轮写入跟随整理档）。
+  //
+  // v0.51.0：**无行 = 默认关闭（三档全跳过）**。显式开启的会话写一行三档全 false 并
+  // 保留该行——它和无行的区别就是「用户亲手打开了记忆」。以前默认全开时全 false 会删行，
+  // 和默认无法区分；默认反转后必须保留行。旧版写入的有 true 的行保持各自原值（旧设置不丢）。
 
-  /** 读某窗口的门控状态（无行 = 三档全开）。 */
+  /** 读某窗口的门控状态（无行 = 默认关闭：三档全跳过）。 */
   getMemoryScope(sessionId: string): { dream: boolean; inject: boolean; write: boolean } {
     const row = this.db
       .prepare(`SELECT skip_dream, skip_inject, skip_write FROM dream_skip WHERE session_id = ?`)
       .get(sessionId) as { skip_dream: number; skip_inject: number; skip_write: number } | undefined
-    if (row === undefined) return { dream: false, inject: false, write: false }
+    if (row === undefined) return { dream: true, inject: true, write: true }
     return { dream: row.skip_dream === 1, inject: row.skip_inject === 1, write: row.skip_write === 1 }
   }
 
-  /** 设置某窗口某档的开关；三档全 false 时删行（表只存有门槛的窗口）。
-   *  新行显式插 0（DDL 的 DEFAULT 1 只服务于老行迁移——老行语义就是 dream 跳过）。 */
+  /** 设置某窗口某档的开关。行永远保留（全 false = 显式开启的凭据）。
+   *  v0.51.0：新行按**当前默认（三档全跳过 = 1,1,1）**插入，再改目标字段——从默认
+   *  关闭的会话单独打开一档时，其余档必须保持关闭，不能因 INSERT 的 0 被顺带打开。 */
   setMemoryScopeField(sessionId: string, field: 'dream' | 'inject' | 'write', value: boolean): void {
     const col = field === 'dream' ? 'skip_dream' : field === 'inject' ? 'skip_inject' : 'skip_write'
     this.db
-      .prepare(`INSERT INTO dream_skip (session_id, created_at, skip_dream, skip_inject, skip_write) VALUES (?, ?, 0, 0, 0) ON CONFLICT(session_id) DO NOTHING`)
+      .prepare(`INSERT INTO dream_skip (session_id, created_at, skip_dream, skip_inject, skip_write) VALUES (?, ?, 1, 1, 1) ON CONFLICT(session_id) DO NOTHING`)
       .run(sessionId, Date.now())
     this.p(`UPDATE dream_skip SET ${col} = ? WHERE session_id = ?`).run(value ? 1 : 0, sessionId)
-    const scope = this.getMemoryScope(sessionId)
-    if (!scope.dream && !scope.inject && !scope.write) {
-      this.p(`DELETE FROM dream_skip WHERE session_id = ?`).run(sessionId)
-    }
   }
 
-  /** 全部门控状态（client 全量对账用）。 */
+  /** 全部门控状态（client 全量对账用）。返回所有显式行——包括三档全 false 的
+   *  显式开启行（缺了它客户端会把开启的会话当成「无行=默认关」）。 */
   listMemoryScopes(): Array<{ session_id: string; dream: boolean; inject: boolean; write: boolean }> {
     const rows = this.db
-      .prepare(`SELECT session_id, skip_dream, skip_inject, skip_write FROM dream_skip
-        WHERE skip_dream = 1 OR skip_inject = 1 OR skip_write = 1`)
+      .prepare(`SELECT session_id, skip_dream, skip_inject, skip_write FROM dream_skip`)
       .all() as Array<{ session_id: string; skip_dream: number; skip_inject: number; skip_write: number }>
     return rows.map((r) => ({ session_id: r.session_id, dream: r.skip_dream === 1, inject: r.skip_inject === 1, write: r.skip_write === 1 }))
   }

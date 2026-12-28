@@ -9,7 +9,7 @@
  *   inject = 停止读入（首轮快照 / 每轮命中 / 压缩后重注入 / search+read）
  *   dream  = 跳过整理（自动反思 + 自动 dream）
  *   write  = 停止写入（普通轮 memory_remember / memory_update）
- * 无记录 = 三档全开（保持既有默认，不影响老会话）。
+ * v0.51.0：**无记录 = 默认关闭（三档全跳过）**。显式开启 = 一行三档全 false（保留行）。
  *
  * 总开关：开 = 三档全 false（全部参与）；关 = 三档全 true（本会话不读不写不整理）。
  * 面板里同时给出三档细项，便于「只关注入、保留工具」这类精细用法。
@@ -34,8 +34,8 @@ export type MemoryScopeField = keyof MemoryScope
 
 export const MEMORY_SCOPE_FIELDS: readonly MemoryScopeField[] = ['inject', 'dream', 'write']
 
-/** 无记录时的门控状态（三档全开）。 */
-export const EMPTY_SCOPE: MemoryScope = { dream: false, inject: false, write: false }
+/** 无记录时的门控状态（v0.51.0 起：默认关闭，三档全跳过）。 */
+export const EMPTY_SCOPE: MemoryScope = { dream: true, inject: true, write: true }
 
 /** 总开关状态：全开 / 全关 / 部分开启（三档 skip 标记的汇总）。 */
 export function memoryViewState(scope: MemoryScope): 'on' | 'off' | 'partial' {

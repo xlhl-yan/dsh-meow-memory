@@ -255,7 +255,7 @@ check('pt-br 时钟 今年', fold.formatInjectionClock(earlier, now) === '2/1 08
 check('pt-br 时钟 跨年', fold.formatInjectionClock(crossYear, now) === '31/12/2025 23:59')
 
 skip.setUiLocaleForTest('zh')
-check('zh 菜单文案（四态全命名）', skip.participationLabel({ dream: false, inject: false, write: false }) === '记忆参与 · 功能全开' && skip.participationLabel({ dream: true, inject: true, write: true }) === '记忆参与 · 只用工具')
+check('zh 菜单文案（四态全命名）', skip.participationLabel({ dream: false, inject: false, write: false }) === '记忆参与 · 功能全开' && skip.participationLabel({ dream: true, inject: true, write: true }) === '记忆参与 · 已关闭')
 skip.setUiLocaleForTest('en')
 check('en 菜单文案（不自动注入）', skip.participationLabel({ dream: false, inject: true, write: false }) === 'Memory participation · No auto-injection')
 skip.setUiLocaleForTest('pt-br')

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.51.0 (2026-12-28) — 会话级记忆默认关闭 + 中途开启自动生效（fork 分支）
+
+**需求**：会话默认不参与记忆（不注入、不写入、不自动整理），只有用户在顶部「记忆」tab 手动开启的会话才参与；默认关的会话不应创建 `.dsh-meow` 目录/记忆库。
+
+**改动**：
+- `db.getMemoryScope`：无 `dream_skip` 行 = **三档全跳过（默认关）**；显式开启写一行三档全 false 并**保留行**（以前全 false 会删行，默认反转后无法区分）。
+- `db.setMemoryScopeField`：新行按默认（1,1,1 全跳过）插入再改目标字段，避免从默认关单独打开一档时把其余档顺带打开。
+- `db.listMemoryScopes`：返回全部显式行（含全 false 的显式开启行），客户端才能区分「无行=关」与「显式开启=全 false」。
+- 默认关时不创建 `.dsh-meow`：
+  - pre-step：无库 → `memoryReadOff` 返回 true（含 QQ wait 分支，避免先 getDb 建库）；
+  - session/event：窗口追踪/压缩信号只对「库存在且会话至少一档开启」的会话生效，默认关只记内存映射供 tab 定位工作区；
+  - dream sweep/tick：无库工作区不打开/不创建库；自动反思无库直接跳过；
+  - 工具门：无库或读/写档关闭时拒绝 `memory_search/read/remember/update`（提示到顶部「记忆」tab 开启）。
+- 会话中间从关→开（POST `/meow-memory/skip-dreams` 且读入档 true→false）：自动 `getDb` 创建 `.dsh-meow/memory.db`；并 `markReinjectPending`，下一轮 pre-step 自动补发一次长期记忆快照（`buildReinjection`），不必新开会话；之后正常命中。
+- 客户端三档/总开关默认状态改为关闭；`client-dream-events` 的默认 scope 改为全跳过；会话菜单旧文案「只用工具」改为「已关闭」。
+- 新增 `tests/default-off.mjs`（26 用例：默认关不建库/不注入/工具拒绝/压缩与 turn-stopping 不建库；POST 开启建库 + 显式行保留 + 下一轮自动注入快照 + 再关生效）。
+
+**测试**：`npm test` 全绿（含新增 default-off 26 passed）。
+
 ## v0.50.1 (2026-12-25) — 修复「记忆」tab 打开后空白（fork 分支）
 
 **现象**：v0.50.0 顶部出现了「记忆」标签页，但点进去整页空白。

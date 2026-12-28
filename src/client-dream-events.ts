@@ -33,6 +33,8 @@ export interface DreamEvent {
 type DreamListener = (event: DreamEvent) => void
 
 const listeners = new Set<DreamListener>()
+/** v0.51.0：无记录会话的门控状态 = 默认关闭（三档全跳过）。 */
+const DEFAULT_SCOPE = { dream: true, inject: true, write: true }
 let pollTimer = 0
 let lastStates = new Map<string, string>()
 let lastSkipped = new Set<string>()
@@ -112,16 +114,17 @@ export async function pollDreamEventsOnce(): Promise<void> {
   }
   // scope 增量（v0.30.0 三档，记忆面板/行图标新变体消费）：逐字段 diff。
   for (const [sessionId, scope] of scopes) {
-    const prev = lastScopes.get(sessionId) ?? { dream: false, inject: false, write: false }
+    const prev = lastScopes.get(sessionId) ?? DEFAULT_SCOPE
     for (const field of ['dream', 'inject', 'write'] as const) {
       if (scope[field] !== prev[field]) emit(sessionId, 'scope', { field, value: scope[field] })
     }
   }
   for (const sessionId of lastScopes.keys()) {
     if (!scopes.has(sessionId)) {
-      const prev = lastScopes.get(sessionId)
+      // 行被删除 = 回到默认（关闭），不是回全开。
+      const prev = lastScopes.get(sessionId) ?? DEFAULT_SCOPE
       for (const field of ['dream', 'inject', 'write'] as const) {
-        if (prev[field]) emit(sessionId, 'scope', { field, value: false })
+        if (prev[field] !== DEFAULT_SCOPE[field]) emit(sessionId, 'scope', { field, value: DEFAULT_SCOPE[field] })
       }
     }
   }

@@ -142,7 +142,8 @@ export function resolveMenuSessionId(
 // ── 本地门控状态（模块内可变；读写函数便于注入/面板复用） ────────────────────
 const scopes = new Map<string, MemoryScope>()
 function readScope(sid: string): MemoryScope {
-  return scopes.get(sid) ?? { dream: false, inject: false, write: false }
+  // v0.51.0：无记录 = 默认关闭（三档全跳过）；显式开启的行 = 三档全 false。
+  return scopes.get(sid) ?? { dream: true, inject: true, write: true }
 }
 function writeScopeField(sid: string, field: keyof MemoryScope, val: boolean): void {
   const cur = readScope(sid)

@@ -71,7 +71,7 @@ const switches = (tree) => walk(tree).filter((n) => n.props && n.props.role === 
 
 // ── 1. 纯逻辑 ──────────────────────────────────────────────────────────────
 check('view id = meow-memory', MEMORY_VIEW_ID === 'meow-memory')
-check('EMPTY_SCOPE 三档全 false（全开）', EMPTY_SCOPE.dream === false && EMPTY_SCOPE.inject === false && EMPTY_SCOPE.write === false)
+check('EMPTY_SCOPE 三档全 true（v0.51 默认关闭）', EMPTY_SCOPE.dream === true && EMPTY_SCOPE.inject === true && EMPTY_SCOPE.write === true)
 check('state: 全开 → on', memoryViewState({ dream: false, inject: false, write: false }) === 'on')
 check('state: 全关 → off', memoryViewState({ dream: true, inject: true, write: true }) === 'off')
 check('state: 部分 → partial', memoryViewState({ dream: true, inject: false, write: false }) === 'partial' &&
@@ -80,7 +80,7 @@ check('snapshot: 命中会话返回其 scope', JSON.stringify(scopeFromSnapshot(
   { sessionId: 'other', dream: true, inject: true, write: true },
   { sessionId: 's1', dream: true, inject: false, write: true },
 ] }, 's1')) === JSON.stringify({ dream: true, inject: false, write: true }))
-check('snapshot: 没有记录 → 全开', JSON.stringify(scopeFromSnapshot({ scopes: [] }, 's1')) === JSON.stringify(EMPTY_SCOPE))
+check('snapshot: 没有记录 → 默认关闭', JSON.stringify(scopeFromSnapshot({ scopes: [] }, 's1')) === JSON.stringify(EMPTY_SCOPE))
 check('snapshot: 畸形 payload 不炸', JSON.stringify(scopeFromSnapshot(null, 's1')) === JSON.stringify(EMPTY_SCOPE))
 check('master on → 三档全不跳过', JSON.stringify(masterScopePatch(true)) === JSON.stringify({ dream: false, inject: false, write: false }))
 check('master off → 三档全跳过', JSON.stringify(masterScopePatch(false)) === JSON.stringify({ dream: true, inject: true, write: true }))
@@ -90,7 +90,7 @@ setUiLocaleForTest('zh')
 {
   const calls = { master: [], toggle: [] }
   const tree = renderMemoryView({
-    sessionId: 'session-abc', scope: { ...EMPTY_SCOPE }, error: '', busy: false,
+    sessionId: 'session-abc', scope: { dream: false, inject: false, write: false }, error: '', busy: false,
     onMaster: (v) => calls.master.push(v), onToggle: (f, v) => calls.toggle.push([f, v]),
   })
   const sw = switches(tree)

@@ -34,7 +34,7 @@ import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { getDb, projectList, type Level, type MemoryRow } from './db.js'
+import { getDb, memoryDbPath, projectList, type Level, type MemoryRow } from './db.js'
 import { decompressAllFrames } from './migrate-v0.js'
 import { fillTemplate, keyedValue, resolveSlotText } from './prompt-loader.js'
 import { readSeen, readWritten } from './inject.js'
@@ -1013,6 +1013,8 @@ export function dreamSweepOnce(ctx: Context, cfg: DreamConfig, dir: string, wind
   for (const [sessionId, workspace] of windowIndex) {
     if (archived.has(sessionId)) continue // 已归档 = 当不存在
     if (workspaceDisabled?.(workspace) === true) continue // 工作区停用（#28）：连库都不开
+    // v0.51.0：默认关 —— 没有记忆库的窗口不打开/不创建库（sweep 只处理已开启过的窗口）。
+    if (!existsSync(memoryDbPath(workspace, dir))) continue
     if (autoDreamSkipWindows.has(sessionId)) continue // 子代理/不可恢复窗口：进程级缓存命中，连 agent 都不取
     const db = getDb(workspace, dir)
     // 用户跳过（v0.16.0 侧边栏菜单 toggle）：本窗口不自动 dream。
@@ -1086,7 +1088,9 @@ export function dreamSweepTick(ctx: Context, cfg: DreamConfig | (() => DreamConf
     // 工作区按字典序取首个：windowIndex 是插入序 Map，两实例插入序不同时会各自
     // 抢不同库的门 → 门失效（2026-09-10 复核）；排序后只要有公共工作区，必然
     // 选中同一块库的同一条门记录。零交集的多实例本来无共享状态，无需共门。
-    const gateWorkspaces = [...new Set(windowIndex.values())].sort()
+    // v0.51.0：检查门只为已有记忆库的工作区创建/打开库——默认关的会话不会因定时器
+    // 扫描而凭空建出 .dsh-meow/memory.db。
+    const gateWorkspaces = [...new Set(windowIndex.values())].filter((ws) => existsSync(memoryDbPath(ws, dir))).sort()
     if (gateWorkspaces.length === 0 || !getDb(gateWorkspaces[0], dir).claimCheckGate(60_000)) return
     dreamSweepOnce(ctx, c, dir, windowIndex, onDreamState, workspaceDisabled)
   } catch (error: unknown) {

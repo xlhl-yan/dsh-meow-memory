@@ -111,6 +111,18 @@ const applyGateOff = async (c, cfg) => {
     await apply(c, cfg)
   } finally {
     disableWorkspaceTrust()
+    // v0.51.0 默认关：旧 apply 级用例测的是工具/pre-step 本体，不是门控；
+    // 关掉工具门让它们继续按「已开启」跑（真实默认关门控由 tests/default-off.mjs 专测）。
+    setMemoryToolGate(undefined)
+  }
+}
+
+const openScope = (wsPath, sids, dir = '.dsh-meow') => {
+  const d = getDb(wsPath, dir)
+  for (const sid of sids) {
+    d.setMemoryScopeField(sid, 'dream', false)
+    d.setMemoryScopeField(sid, 'inject', false)
+    d.setMemoryScopeField(sid, 'write', false)
   }
 }
 
@@ -168,23 +180,31 @@ check('update by prefix', db.update('topic', topicId.slice(0, 8), { status: 'act
 
 // ── 记忆参与门控（issue #38/#28）：db 三档 + 工具门 + 工作区停用 ───────────────
 {
-  // db：三档读写 / 全关删行 / listMemoryScopes / setDreamSkip 兼容委派
+  // db：默认关（无行=三档全跳过）/ 显式开启保留行 / listMemoryScopes / setDreamSkip 兼容委派
   const wsG = mkdtempSync(join(tmpdir(), 'mm-scope-'))
   const dbG = new MemoryDb(memoryDbPath(wsG))
-  check('scope: default all off', (() => { const sc = dbG.getMemoryScope('win-g1'); return !sc.dream && !sc.inject && !sc.write })())
-  dbG.setMemoryScopeField('win-g1', 'inject', true)
-  check('scope: inject on', (() => { const sc = dbG.getMemoryScope('win-g1'); return sc.inject && !sc.dream && !sc.write })())
-  dbG.setMemoryScopeField('win-g1', 'dream', true)
-  check('scope: dream+inject', (() => { const sc = dbG.getMemoryScope('win-g1'); return sc.inject && sc.dream })())
+  check('scope: default closed (all skipped, v0.51)', (() => { const sc = dbG.getMemoryScope('win-g1'); return sc.dream && sc.inject && sc.write })())
+  check('scope: default lists no rows', dbG.listMemoryScopes().length === 0)
+  // 从默认关闭单独打开 inject：其余两档必须保持关闭（INSERT 不能顺带打开）
+  dbG.setMemoryScopeField('win-g1', 'inject', false)
+  check('scope: enable inject only keeps others skipped', (() => { const sc = dbG.getMemoryScope('win-g1'); return !sc.inject && sc.dream && sc.write })())
+  dbG.setMemoryScopeField('win-g1', 'dream', false)
+  check('scope: enable inject+dream keeps write skipped', (() => { const sc = dbG.getMemoryScope('win-g1'); return !sc.inject && !sc.dream && sc.write })())
   check('scope: listMemoryScopes returns detail', (() => {
     const rows = dbG.listMemoryScopes()
-    return rows.length === 1 && rows[0].session_id === 'win-g1' && rows[0].dream === true && rows[0].inject === true && rows[0].write === false
+    return rows.length === 1 && rows[0].session_id === 'win-g1' && rows[0].dream === false && rows[0].inject === false && rows[0].write === true
   })())
-  dbG.setMemoryScopeField('win-g1', 'dream', false)
-  dbG.setMemoryScopeField('win-g1', 'inject', false)
-  check('scope: all off removes row', dbG.getMemoryScope('win-g1').dream === false && dbG.listMemoryScopes().length === 0)
-  dbG.setDreamSkip('win-g2', true)
-  check('scope: setDreamSkip delegates to dream field', dbG.getMemoryScope('win-g2').dream === true && dbG.isDreamSkipped('win-g2') === true && dbG.listDreamSkips().join() === 'win-g2')
+  dbG.setMemoryScopeField('win-g1', 'write', false)
+  check('scope: explicit enable kept as all-false row', (() => {
+    const sc = dbG.getMemoryScope('win-g1'); const rows = dbG.listMemoryScopes()
+    return !sc.dream && !sc.inject && !sc.write && rows.length === 1 && rows[0].dream === false && rows[0].inject === false && rows[0].write === false
+  })())
+  dbG.setMemoryScopeField('win-g1', 'write', true)
+  check('scope: partial disable keeps row', dbG.getMemoryScope('win-g1').write === true && dbG.getMemoryScope('win-g1').inject === false && dbG.listMemoryScopes().length === 1)
+  dbG.setDreamSkip('win-g2', false)
+  check('scope: setDreamSkip delegates to dream field', dbG.getMemoryScope('win-g2').dream === false && dbG.isDreamSkipped('win-g2') === false && !dbG.listDreamSkips().includes('win-g2'))
+  dbG.setDreamSkip('win-g3', true)
+  check('scope: setDreamSkip(true) on new row stays closed', (() => { const sc = dbG.getMemoryScope('win-g3'); return sc.dream && sc.inject && sc.write })())
   dbG.close()
 
   // 工作区停用匹配（#28）：归一（斜杠/尾斜杠/大小写）+ 精确（非前缀）
@@ -274,8 +294,8 @@ check('window needs dream (cooldown expired: new chat 7h after dream)', windowNe
 check('window no dream (dream after chat)', windowNeedsDream({ last_event_time: Date.now(), last_dream_time: Date.now() + 1000 }) === false)
 check('window no dream (older than 24h)', windowNeedsDream({ last_event_time: Date.now() - 25 * 3600_000, last_dream_time: null }) === false)
 
-// dream_skip 跳过表（v0.16.0：会话菜单「跳过梦境整理记忆」toggle 的持久层）
-check('dreamSkip off by default', dbW.isDreamSkipped('win-1') === false && dbW.listDreamSkips().length === 0)
+// dream_skip 跳过表（v0.51.0 起无行 = 默认关闭：isDreamSkipped 默认 true）
+check('dreamSkip skipped by default', dbW.isDreamSkipped('win-1') === true && dbW.listDreamSkips().length === 0)
 dbW.setDreamSkip('win-1', true)
 dbW.setDreamSkip('win-2', true)
 check('dreamSkip set + list', dbW.isDreamSkipped('win-1') === true && dbW.isDreamSkipped('win-2') === true &&
@@ -750,6 +770,10 @@ check('check gate passes after interval', dbW.claimCheckGate(0) === true)
   const wsS = mkdtempSync(join(tmpdir(), 'mm-subagent-'))
   const dbS = getDb(wsS, '.dsh-meow')
   const widS = 'win-subagent-1'
+  // v0.51.0 默认关：测试的是 sweep 逻辑，先把相关窗口显式开启（三档全 false）
+  for (const k of [widS, 'win-subagent-2', 'win-subagent-2b', 'win-main-1']) {
+    for (const f of ['dream', 'inject', 'write']) dbS.setMemoryScopeField(k, f, false)
+  }
   dbS.touchWindow(widS, wsS, Date.now() - 4 * 3600_000) // 空闲 4h，need=true
   dbS.insert({ level: 'fact', content: '子代理窗口的记忆', project: 'dsh', source_session: widS, created_at: 100 })
 
@@ -1581,6 +1605,7 @@ dbCh.close()
 // 压缩信号释放 seen：compaction 事件 → sessions 文件清空 → 记忆可再次命中
 const wsSeen = mkdtempSync(join(tmpdir(), 'mm-seen-'))
 const dbSeen = new MemoryDb(memoryDbPath(wsSeen))
+openScope(wsSeen, ['s-comp'])
 dbSeen.insert({ level: 'fact', content: '压缩后应能重新命中的记忆', project: 'dsh', source_session: 'win-other' })
 markSearched(wsSeen, 's-comp', ['fake-id-1'], '.dsh-meow')
 check('seen marked before compaction', readSeen(wsSeen, 's-comp', '.dsh-meow').size === 1)
@@ -1594,6 +1619,7 @@ dbSeen.close()
 // ── 压缩重注入（v0.21.0）：查阅留痕 / compaction/end 置待办 / buildReinjection ──
 const wsReinj = mkdtempSync(join(tmpdir(), 'mm-reinj-'))
 const dbReinj = new MemoryDb(memoryDbPath(wsReinj))
+openScope(wsReinj, ['s-reinj', 's-reinj2', 's-reinj3', 's-reinj4', 's-reinj5'])
 dbReinj.insert({ level: 'soul', content: '重注入测试 soul 条目' })
 dbReinj.insert({ level: 'user', content: '重注入测试 user 条目' })
 dbReinj.insert({ level: 'project', content: 'femo 项目重注入全景条目', project: 'femo', subcategory: 'overview' })
@@ -1701,6 +1727,7 @@ dbW3.close()
 
 // 插件注入轮（反思/dream steer 消息轮）内的事件不刷新窗口活跃度（防 dream 反复触发）
 const wsWin = mkdtempSync(join(tmpdir(), 'mm-win-'))
+openScope(wsWin, ['s-win'])
 const evtHandler = handlers['session/event']
 const sessWin = { id: 's-win', header: { cwd: wsWin } }
 const tPlugin = Date.now()
@@ -1916,6 +1943,8 @@ const events = {
 }
 
 // pre-step 注入
+// v0.51.0 默认关：apply 级 pre-step 用例显式开启相关会话记忆
+openScope(ws, ['apply-session-1', 'apply-session-notif', 'apply-session-resume', 'apply-session-alpha4', 's2', 's3', 's-fork', 's4', 's4a', 's4b', 's4c', 's19', 's5', 's6', 's85a', 's85b', 's85c', 's-steer-always', 's-ovr-1', 's-ovr-2', 's-ovr-3', 's-ovr-4', 's-ovr-5', 's-98a', 's-98b', 's-98c'])
 const preStep = handlers['agent/pre-step']
 check('pre-step registered', typeof preStep === 'function')
 const agentA = { session: { header: { cwd: ws, id: 'apply-session-1' }, events: [] }, steer: () => {} }
@@ -1939,6 +1968,7 @@ check('snapshot has no legacy prompt separator', !decisionA.messages[0].content[
 //    消息只存在于 tool/result 里。pre-step 的工具轮分支要能接住它补一次注入。 ──
 {
   const wsW = mkdtempSync(join(tmpdir(), 'mm-wait-'))
+  openScope(wsW, ['wait-s1', 'wait-s2', 'wait-s3', 'wait-s4'])
   const dbW = getDb(wsW, '.dsh-meow')
   dbW.insert({ level: 'fact', content: '甩镜怎么做：4 步 turbo 做不出来，20 步 res_multistep 才有', project: 'dsh', keywords: ['甩镜', '步数', '转场'] })
   const mkAgent = (id, events) => ({ session: { header: { cwd: wsW, id }, events }, steer: () => {} })
@@ -2150,6 +2180,7 @@ dbReinj.close()
 // 首次设置引导（v0.19.0）：promptLang 未配置 → 插件生效后第一条真实用户消息注入
 // 设置任务；seen（accessed '__welcomeGuide__'）记账 → 同会话不重复；显式配置 → 永久短路。
 const wsGuide = mkdtempSync(join(tmpdir(), 'mm-guide-'))
+openScope(wsGuide, ['guide-session-1', 'zh-set-session'])
 const { ctx: guideApplyCtx, handlers: guideHandlers } = makeCtx()
 await applyGateOff(guideApplyCtx, { enabled: true, projectDir: '.dsh-meow' }) // 不传 promptLang = 未配置
 const guidePreStep = guideHandlers['agent/pre-step']

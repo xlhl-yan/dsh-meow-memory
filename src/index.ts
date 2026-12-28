@@ -1333,11 +1333,25 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
   const workspaceDisabled = (ws: string): boolean => workspaceDisabledMatch(readLiveConfig().disabledWorkspaces, ws)
   const memoryReadOff = (ws: string, sid: string): boolean => {
     if (workspaceDisabled(ws)) return true
-    if (!existsSync(memoryDbPath(ws, resolved.projectDir))) return false
+    // v0.51.0：默认关 —— 记忆库不存在 = 本会话未开启，读入关闭（也不为它创建库）。
+    if (!existsSync(memoryDbPath(ws, resolved.projectDir))) return true
     try {
       return getDb(ws, resolved.projectDir).getMemoryScope(sid).inject
     } catch {
       return false // 库损坏按未停用处理：fail-open 与其余路径同风格
+    }
+  }
+  /** v0.51.0：会话是否有任一记忆能力启用（库存在、且三档不全为跳过）。
+   *  无库 / 无行（默认关）/ 三档全跳过 = false。用于窗口追踪与压缩信号：
+   *  默认关的会话绝不因事件监听而创建 .dsh-meow/memory.db。 */
+  const sessionMemoryActive = (ws: string, sid: string): boolean => {
+    if (workspaceDisabled(ws) || isUntrustedMemoryWorkspace(ws)) return false
+    if (!existsSync(memoryDbPath(ws, resolved.projectDir))) return false
+    try {
+      const sc = getDb(ws, resolved.projectDir).getMemoryScope(sid)
+      return !(sc.dream && sc.inject && sc.write)
+    } catch {
+      return false
     }
   }
   // ── 全局目录解析+切换（含首迁/回迁）：必须先于 sweep/loadWindowIndex——它们吃新目录。
@@ -1392,15 +1406,17 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     refuseRead: (ws, sid) => {
       if (workspaceDisabled(ws)) return '记忆对该工作区已停用（disabledWorkspaces 名单）：memory 工具不可用，请更换工作区或调整配置。'
       if (isUntrustedMemoryWorkspace(ws)) return '此工作区自带未信任的外部记忆库（.dsh-meow 非本机创建，#64）：memory 工具已暂停。确认这是自己的项目，请让用户执行 /meow-trust 恢复。'
-      if (sid === null || !existsSync(memoryDbPath(ws, resolved.projectDir))) return null
-      return getDb(ws, resolved.projectDir).getMemoryScope(sid).inject ? '此窗口已停止读入记忆（记忆参与开关）：注入与检索均已关闭。' : null
+      if (sid === null) return null
+      if (!existsSync(memoryDbPath(ws, resolved.projectDir))) return '本会话记忆默认关闭（尚未开启）。请在会话顶部「记忆」标签中开启后再使用记忆工具。'
+      return getDb(ws, resolved.projectDir).getMemoryScope(sid).inject ? '本会话记忆已关闭或停止读入（记忆参与开关）。请在会话顶部「记忆」标签中开启。' : null
     },
     refuseWrite: (ws, sid) => {
       if (workspaceDisabled(ws)) return '记忆对该工作区已停用（disabledWorkspaces 名单）：写入被拒绝。'
       if (isUntrustedMemoryWorkspace(ws)) return '此工作区自带未信任的外部记忆库（.dsh-meow 非本机创建，#64）：写入被拒绝。确认这是自己的项目，请让用户执行 /meow-trust 恢复。'
-      if (sid === null || !existsSync(memoryDbPath(ws, resolved.projectDir))) return null
+      if (sid === null) return null
       if (isPluginTurn.get(sid) === true) return null // 整理轮豁免：整理轮写入跟随整理档（#38 联动）
-      return getDb(ws, resolved.projectDir).getMemoryScope(sid).write ? '此窗口已停止写入记忆（记忆参与开关）。' : null
+      if (!existsSync(memoryDbPath(ws, resolved.projectDir))) return '本会话记忆默认关闭（尚未开启）。请在会话顶部「记忆」标签中开启后再写入记忆。'
+      return getDb(ws, resolved.projectDir).getMemoryScope(sid).write ? '本会话记忆已关闭或停止写入（记忆参与开关）。请在会话顶部「记忆」标签中开启。' : null
     },
   })
   registerMemoryTools((t) => {
@@ -1481,7 +1497,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     // 压缩信号：会话历史被压缩（内容已不在上下文）→ 释放本会话已见记录，
     // 允许之前注入/检索过的记忆被再次命中提取。
     if (t === 'compaction/summary' || t === 'compaction/start') {
-      if (typeof sid === 'string' && typeof cwd === 'string') {
+      if (typeof sid === 'string' && typeof cwd === 'string' && sessionMemoryActive(cwd, sid) && !memoryReadOff(cwd, sid)) {
         releaseSeen(cwd, sid, resolved.projectDir)
         ctx.logger.info(`meow-memory: compaction signal, released seen memory for session ${shortSessionId(sid)}`)
       }
@@ -1493,7 +1509,8 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     // 带 error 的 end = 压缩失败、表层未变（原上下文还在），不打标记。
     if (t === 'compaction/end') {
       const err = (event.data as { error?: unknown } | undefined)?.error
-      if ((err === undefined || err === null || err === '') && typeof sid === 'string' && typeof cwd === 'string') {
+      if ((err === undefined || err === null || err === '') && typeof sid === 'string' && typeof cwd === 'string'
+        && sessionMemoryActive(cwd, sid) && !memoryReadOff(cwd, sid)) {
         markReinjectPending(cwd, sid, resolved.projectDir)
         ctx.logger.info(`meow-memory: compaction finished, memory re-injection armed for session ${shortSessionId(sid)}`)
       }
@@ -1583,6 +1600,12 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     const last = lastWindowWrite.get(sid) ?? 0
     if (now - last < 5000) return // 节流：5 秒内同窗口只写一次
     lastWindowWrite.set(sid, now)
+    // v0.51.0：默认关的会话不创建 .dsh-meow/memory.db、不记窗口活跃（不参与 dream）。
+    // 只把会话→工作区映射记在内存里，供顶部「记忆」tab 的 POST 定位工作区（开启时再建库）。
+    if (!sessionMemoryActive(cwd, sid)) {
+      windowIndex.set(sid, cwd)
+      return
+    }
     const db = getDb(cwd, resolved.projectDir)
     db.touchWindow(sid, cwd, event.time)
     // dream 状态信号：该会话有新活动 → 若曾 dream 过，推 active（去月亮；client 幂等忽略）。
@@ -1797,6 +1820,9 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     // （上面两处 return 必须让路——preStep 在 agent-loop 的 while 循环里每 step 都 dispatch，
     //  hook 点本身是现成的，缺的只是这个分支。）
     if (ws !== null && userMsgs.length === 0) {
+      // v0.51.0：默认关（无库）/停止读入的会话连 wait 命中也不跑，不给它创建 .dsh-meow。
+      // （不可放在 untrusted 判据之前——未信任工作区要先得到一次「外部记忆库」提示。）
+      if (memoryReadOff(ws, sid)) return decision
       const waitText = takeWaitToolText(agent, sid)
       if (waitText === null) return decision // 不是 wait 轮：保持原行为（工具轮不注入）
       try {
@@ -2073,7 +2099,10 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     // 外部记忆库信任门（#64）：未信任的工作区连库都不该读——自动反思同挡。
     if (wsTs !== null) {
       try {
-        if (isUntrustedMemoryWorkspace(wsTs) || workspaceDisabled(wsTs) || (existsSync(memoryDbPath(wsTs, resolved.projectDir)) && getDb(wsTs, resolved.projectDir).getMemoryScope(sidTs).dream)) return
+        if (isUntrustedMemoryWorkspace(wsTs) || workspaceDisabled(wsTs)) return
+        // v0.51.0：默认关 —— 无库 = 未开启，不自动反思（也不为它新建库）。
+        if (!existsSync(memoryDbPath(wsTs, resolved.projectDir))) return
+        if (getDb(wsTs, resolved.projectDir).getMemoryScope(sidTs).dream) return
       } catch {
         /* 门控读失败：放行（fail-open 同风格） */
       }
@@ -2385,10 +2414,19 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
                 }
                 const ws = await resolveWorkspaceForSession(ctx, sessionId)
                 if (ws === null) return writeJson(res, 404, { ok: false, error: 'unknown session (no workspace)' })
-                getDb(ws, resolved.projectDir).setMemoryScopeField(sessionId, field, value)
+                const db = getDb(ws, resolved.projectDir)
+                const before = db.getMemoryScope(sessionId)
+                db.setMemoryScopeField(sessionId, field, value)
+                const after = db.getMemoryScope(sessionId)
+                // v0.51.0：读入从关→开（默认关的会话在顶部「记忆」tab 打开）→ 下一轮补一次
+                // 长期记忆快照（重注入路径），不必新开会话。markReinjectPending 幂等；总开关
+                // 连续三次 POST 只有 inject 翻转那一次触发。
+                if (before.inject && !after.inject) {
+                  markReinjectPending(ws, sessionId, resolved.projectDir)
+                }
                 if (field === 'dream') broadcast.broadcast(sessionId, value ? 'skip' : 'unskip') // dream 图标旧通道
                 broadcast.broadcastScope(sessionId, field, value) // 面板/新客户端通道
-                ctx.logger.info(`meow-memory: memory scope ${field}=${value ? 'on' : 'off'} for ${shortSessionId(sessionId)}`)
+                ctx.logger.info(`meow-memory: memory scope ${field}=${value ? 'skip' : 'enable'} for ${shortSessionId(sessionId)}`)
                 return writeJson(res, 200, { ok: true, field, value })
               }
               const workspaces = new Set<string>()
